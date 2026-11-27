@@ -1,0 +1,23 @@
+name: CI
+# The drills themselves run on a workstation with Docker and the private backups. CI checks what
+# can be checked anywhere: the scripts parse, ShellCheck finds no errors, and no private material
+# (file manifests of the private code, WP-CLI logs, database output) has been committed.
+on: { push: { branches: [main] }, pull_request: {}, schedule: [{ cron: "57 6 * * 1" }], workflow_dispatch: {} }
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Scripts parse
+        run: for f in drill-*.sh; do bash -n "$f" && echo "ok $f"; done
+      - name: ShellCheck (errors)
+        run: shellcheck -S error drill-*.sh
+      - name: No private material committed
+        run: |
+          bad=$(git ls-files | grep -E '(^|/)(manifest-.*\.txt|wpcli-.*\.log|.*\.sql(\.gz)?(\.gpg)?)$' || true)
+          if [ -n "$bad" ]; then echo "Private material is tracked:"; echo "$bad"; exit 1; fi
+          echo "none tracked"

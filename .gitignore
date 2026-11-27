@@ -4,3 +4,4 @@ results/wpcli-*.log
 # Aborted run (script path bug, no restore performed)
 results/drill-20261127T023408Z.md
 drill-derry-restore-2.sh
+drill-derry-full-2.sh
