@@ -5,3 +5,5 @@ results/wpcli-*.log
 results/drill-20261127T023408Z.md
 drill-derry-restore-2.sh
 drill-derry-full-2.sh
+# Aborted full-drill run (drill script readiness bug, fixed; no restore performed)
+results/drill-full-20261127T233055Z.md
