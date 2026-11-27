@@ -2,7 +2,7 @@
 
 <!-- at-a-glance -->
 > **Recovery shown working, timed and verified, not assumed from the existence of backups.**  
-> **Result:** pending the first drill run (results land in `results/`).  
+> **Result:** first drill (27 Nov 2026): Derry platform restored into clean containers in **101 s**, **1,541 / 1,541** files verified identical, all health checks 200. RPO at the time: **124 h** (newest backup 5 days old).  
 > **Reproduce:** `bash drill-derry-restore.sh` (Docker).
 >
 > **What this is worth:** Turns "we have backups" into a recovery time, a recovery point and a file-by-file integrity check that anyone can re-run.
@@ -13,6 +13,11 @@ clean, throwaway containers, installs WordPress fresh (no production data), and 
 1. **Integrity:** hashes every restored file and compares it with a manifest built from the backup.
 2. **Health:** home page, REST API and the app must all return 200.
 3. **Measures** RTO (start of restore to healthy) and RPO (age of the newest backup commit).
+
+## What the first drill found
+- **Recovery works and is fast:** under two minutes from nothing to a healthy site, every file verified.
+- **The backup is the weak point, not the restore:** a 124-hour RPO means up to five days of changes could be lost. A daily backup would cap that at 24 hours.
+- **The drill tested itself:** its first integrity check reported every file missing; the cause was a Windows checksum format quirk in the drill script, fixed and recorded in `results/`.
 
 ## Planned drills
 - **Drill 2, ransomware:** the primary copy is encrypted; backups in S3 Object Lock (write-once) survive; restore from them. Needs the AWS sandbox.

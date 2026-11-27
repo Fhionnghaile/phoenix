@@ -8,6 +8,7 @@
 set -u
 export MSYS_NO_PATHCONV=1
 SRC="${1:-$HOME/Downloads/derry-platform-live}"
+command -v cygpath >/dev/null && SRC="$(cygpath -m "$SRC")"   # Windows git.exe needs C:/ paths when MSYS_NO_PATHCONV=1
 HERE="$(cd "$(dirname "$0")" && pwd)"; OUT="$HERE/results"; mkdir -p "$OUT"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ); LOG="$OUT/drill-$STAMP.md"; NET=phoenix-$RANDOM
 win(){ command -v cygpath >/dev/null && cygpath -w "$1" || echo "$1"; }
@@ -18,7 +19,7 @@ say "# phoenix drill: Derry platform restore ($STAMP)"
 LAST=$(git -C "$SRC" log -1 --format=%ct); say "- Backup commit: $(git -C "$SRC" log -1 --format='%h %cI')"
 say "- RPO at start: $(( (T0-LAST)/3600 )) h (age of newest backup)"
 # 1. Integrity manifest from the backup (what SHOULD come back)
-( cd "$SRC" && git ls-files -z derry-training-prestige app | xargs -0 sha256sum ) | sort -k2 > "$OUT/manifest-expected-$STAMP.txt"
+( cd "$SRC" && git ls-files -z derry-training-prestige app | xargs -0 sha256sum ) | sed "s/ \*/  /" | sort -k2 > "$OUT/manifest-expected-$STAMP.txt"
 say "- Files in backup manifest: $(wc -l < "$OUT/manifest-expected-$STAMP.txt")"
 # 2. Clean environment
 docker network create $NET >/dev/null
