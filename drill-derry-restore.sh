@@ -16,6 +16,7 @@ say(){ echo "$*" | tee -a "$LOG"; }
 [ -d "$SRC/.git" ] || { echo "backup repo not found at $SRC"; exit 2; }
 T0=$(date +%s)
 say "# phoenix drill: Derry platform restore ($STAMP)"
+git -C "$SRC" pull -q --ff-only 2>/dev/null || say "- Note: could not refresh the backup clone from GitHub; using the local copy"
 LAST=$(git -C "$SRC" log -1 --format=%ct); say "- Backup commit: $(git -C "$SRC" log -1 --format='%h %cI')"
 say "- RPO at start: $(( (T0-LAST)/3600 )) h (age of newest backup)"
 # 1. Integrity manifest from the backup (what SHOULD come back)
