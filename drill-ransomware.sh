@@ -32,7 +32,8 @@ cleanup(){ docker rm -f -v "$N-minio" "$N-up" "$N-ow" >/dev/null 2>&1; docker vo
 trap cleanup EXIT
 [ -d "$CODE/.git" ] || { echo "code backup clone not found at $CODE"; exit 2; }
 DUMP=$(ls "$DBR"/db/derry-*.sql.gz.gpg 2>/dev/null | sort | tail -1); [ -n "$DUMP" ] || { echo "no database dump in $DBR/db"; exit 2; }
-PY=$(command -v python3 || command -v python || command -v py) || { echo "python not found"; exit 2; }
+PY=""; for c in python py python3; do command -v "$c" >/dev/null && "$c" -c "import json" >/dev/null 2>&1 && { PY=$(command -v "$c"); break; }; done   # python3 on Windows can be a Store stub
+[ -n "$PY" ] || { echo "python not found"; exit 2; }
 docker pull -q "$MINIO" >/dev/null && docker pull -q "$MC" >/dev/null || { echo "could not pull the MinIO images from cgr.dev"; exit 2; }
 
 say "# phoenix drill 2: ransomware with stolen backup credentials ($STAMP)"
@@ -60,6 +61,7 @@ say "- Locked store: Object Lock COMPLIANCE, 1-day retention; $STORED backup obj
 [ "$STORED" = 2 ] || { say "- **RESULT: NOT RUN**: upload failed"; exit 1; }
 # The backup job records each object's version id when it writes it (the recovery runbook uses these)
 VC=$(oldest code.tar.gz); VD=$(oldest db.sql.gz.gpg)
+[ -n "$VC" ] && [ -n "$VD" ] || { say "- **RESULT: NOT RUN**: could not read the backup version ids (a drill tooling problem, not a store result)"; exit 2; }
 
 # 2. The attack, using the stolen backup-job credentials
 say "- Attack (with the backup job's own credentials):"
@@ -68,6 +70,7 @@ VISIBLE=$(mcj ls "job/$B" | grep -c '"key"')
 say "  - Delete everything: the normal listing now shows $VISIBLE objects (delete markers hide them)"
 mc rm --recursive --force --versions "job/$B" >/dev/null 2>&1
 LEFT=$(mcj ls --versions "root/$B" | "$PY" -c "import sys,json;print(sum(1 for l in sys.stdin if l.strip() and json.loads(l).get('versionId') and not json.loads(l).get('isDeleteMarker')))")
+case "$LEFT" in ''|*[!0-9]*) say "- **RESULT: NOT RUN**: could not count versions (drill tooling problem)"; exit 2;; esac
 say "  - Permanently delete every version: $LEFT of 2 original versions still present"
 head -c 1048576 /dev/urandom > "$W/evil"
 docker create --name "$N-ow" --user 0 --network "$N" -v "$N-mc:/cfg" "$MC" --config-dir /cfg cp /evil "job/$B/code.tar.gz" >/dev/null; docker cp "$W/evil" "$N-ow:/evil" >/dev/null 2>&1; docker start -a "$N-ow" >/dev/null 2>&1; docker rm -f "$N-ow" >/dev/null 2>&1

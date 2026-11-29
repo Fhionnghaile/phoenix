@@ -41,7 +41,7 @@ Finally it recovers the original versions and checks each one byte-for-byte agai
 before the attack. Restoring the recovered files is what drills 1b and 3 already prove.
 Limit: the store here is MinIO on one machine. Drill 2b repeats the test on S3 in the AWS sandbox,
 where the lock is enforced by AWS rather than by software that runs on the same machine.
-Result: **[pending first run]**
+Result (29 Nov 2026, local Object Lock): every attack step was refused or left the originals untouched (delete, version purge, overwrite, early unlock incl. root, bucket deletion), and both originals came back byte-for-byte, found and verified in 10184 ms ([drill2-20261129T074807Z.md](results/drill2-20261129T074807Z.md)). An earlier run that night reported the backups unprotected; that was a bug in the drill script (it called a Python that could not run), not the store, and its result file was withdrawn.
 
 ## Drill 3: signed manifests (tamper check before restore)
 Drill 1b proves the restore matches the backup. Drill 3 also proves the **backup** is the one that was
