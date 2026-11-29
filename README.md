@@ -24,6 +24,25 @@ into the database and never written to disk, and the results record counts only,
 It checks the import, the active theme, file-by-file code integrity, and that the home page, REST API,
 app and real published pages all load, then records RTO and the RPO of both backups.
 
+## Drill 2: ransomware, with the backup credentials stolen too
+The hard case: the attacker has encrypted the primary copy **and** holds the nightly backup job's own
+credentials, which can read, write and delete the backups. `drill-ransomware.sh` stores the newest real
+backups (the code archive and the encrypted database dump) in an S3-compatible store (MinIO, in a
+sealed Docker network) with **S3 Object Lock in compliance mode**: each object version is write-once
+until its retention date, and no account can delete it or shorten its lock, the store's root account
+included. Then, using the stolen credentials, it tries to:
+- delete everything (delete markers hide the objects);
+- purge every version;
+- overwrite the code backup with garbage;
+- remove the lock early (also tried as root);
+- delete the bucket.
+
+Finally it recovers the original versions and checks each one byte-for-byte against hashes taken
+before the attack. Restoring the recovered files is what drills 1b and 3 already prove.
+Limit: the store here is MinIO on one machine. Drill 2b repeats the test on S3 in the AWS sandbox,
+where the lock is enforced by AWS rather than by software that runs on the same machine.
+Result: **[pending first run]**
+
 ## Drill 3: signed manifests (tamper check before restore)
 Drill 1b proves the restore matches the backup. Drill 3 also proves the **backup** is the one that was
 taken, before anything is restored.
@@ -64,8 +83,15 @@ designed, but that run's result is not published because its message wrongly bla
 - **The drill tested itself:** its first integrity check reported every file missing; the cause was a Windows checksum format quirk in the drill script, fixed and recorded in `results/`.
 
 ## Planned drills
-- **Drill 2, ransomware:** the primary copy is encrypted; backups in S3 Object Lock (write-once) survive; restore from them. Needs the AWS sandbox.
+- **Drill 2b, ransomware on AWS:** drill 2 against S3 Object Lock in the AWS sandbox (n20_08).
 - **Drill 3 next step:** seal automatically inside the nightly backup job, so every backup is sealed the moment it is taken.
+
+## Recovery communications
+`comms/` holds the recovery-specific templates: a status update for use during recovery, a
+service-restored notice for users, and a post-recovery review. Their four rules are: the data-loss
+window is stated as a time range; every figure is copied from the log; "restored" means verified; and
+nothing is said about cause until the incident lead approves it. They extend the incident-response plan
+in the `incident-response` repository.
 
 ## NIST CSF 2.0
 RC.RP (recovery plan execution), RC.CO (recovery communication); ISO/IEC 27001:2022 A.5.29, A.5.30,
