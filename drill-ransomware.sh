@@ -16,12 +16,14 @@ CODE="${1:-$HOME/Downloads/derry-platform-live}"; DBR="${2:-$HOME/Downloads/derr
 command -v cygpath >/dev/null && { CODE="$(cygpath -m "$CODE")"; DBR="$(cygpath -m "$DBR")"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"; OUT="$HERE/results"; mkdir -p "$OUT"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ); LOG="$OUT/drill2-$STAMP.md"; N="phoenixrw-$RANDOM"
-MINIO=minio/minio:RELEASE.2024-10-13T13-34-11Z; MC=minio/mc:RELEASE.2024-10-08T09-37-26Z
+# MinIO withdrew its own images from Docker Hub and quay.io (Oct 2025 - Sep 2026); Chainguard publishes
+# free builds from MinIO's source. Their free tier offers only "latest", so the digest used is logged below.
+MINIO=cgr.dev/chainguard/minio:latest; MC=cgr.dev/chainguard/minio-client:latest
 B=derry-backups
 ROOTPW="drill-only-$RANDOM$RANDOM"; JOBPW="drill-only-job-$RANDOM$RANDOM"   # throwaway, this run only
 W=$(mktemp -d); command -v cygpath >/dev/null && W="$(cygpath -m "$W")"   # git.exe and docker.exe need C:/ paths (MSYS_NO_PATHCONV is on)
 say(){ echo "$*" | tee -a "$LOG"; }
-mc(){ docker run --rm --network "$N" -v "$N-mc:/root/.mc" "$MC" "$@"; }
+mc(){ docker run --rm --user 0 --network "$N" -v "$N-mc:/cfg" "$MC" --config-dir /cfg "$@"; }   # root only inside this throwaway container, so it can use the volume
 mcj(){ mc --json "$@" 2>/dev/null | tr -d '\r'; }
 sha(){ sha256sum | cut -c1-64; }
 oldest(){ mcj ls --versions "root/$B/$1" | "$PY" -c "import sys,json;v=[json.loads(l) for l in sys.stdin if l.strip()];v=[x for x in v if x.get('versionId') and not x.get('isDeleteMarker')];v.sort(key=lambda x:x['lastModified']);print(v[0]['versionId'] if v else '')"; }
@@ -31,9 +33,10 @@ trap cleanup EXIT
 [ -d "$CODE/.git" ] || { echo "code backup clone not found at $CODE"; exit 2; }
 DUMP=$(ls "$DBR"/db/derry-*.sql.gz.gpg 2>/dev/null | sort | tail -1); [ -n "$DUMP" ] || { echo "no database dump in $DBR/db"; exit 2; }
 PY=$(command -v python3 || command -v python || command -v py) || { echo "python not found"; exit 2; }
-docker pull -q "$MINIO" >/dev/null && docker pull -q "$MC" >/dev/null || { echo "could not pull the MinIO images"; exit 2; }
+docker pull -q "$MINIO" >/dev/null && docker pull -q "$MC" >/dev/null || { echo "could not pull the MinIO images from cgr.dev"; exit 2; }
 
 say "# phoenix drill 2: ransomware with stolen backup credentials ($STAMP)"
+say "- Store: MinIO, Chainguard build ($(docker image inspect --format '{{index .RepoDigests 0}}' "$MINIO" 2>/dev/null | sed 's/.*@//' | cut -c1-19))"
 # 0. The backup set, and its hashes taken now (the reference for "byte-for-byte")
 git -C "$CODE" archive --format=tar.gz -o "$W/code.tar.gz" HEAD; cp "$DUMP" "$W/db.sql.gz.gpg"
 H_CODE=$(sha < "$W/code.tar.gz"); H_DB=$(sha < "$W/db.sql.gz.gpg")
@@ -41,7 +44,7 @@ say "- Backup set: code archive of $(git -C "$CODE" log -1 --format=%h) and $(ba
 
 # 1. Sealed store: internal network (no internet, no published ports), Object Lock bucket
 docker network create --internal "$N" >/dev/null && docker volume create "$N-mc" >/dev/null
-docker run -d --name "$N-minio" --network "$N" --network-alias minio -v "$N-data:/data" \
+docker run -d --name "$N-minio" --user 0 --network "$N" --network-alias minio -v "$N-data:/data" \
   -e MINIO_ROOT_USER=drillroot -e MINIO_ROOT_PASSWORD="$ROOTPW" "$MINIO" server /data >/dev/null
 for _ in $(seq 1 60); do mc alias set root http://minio:9000 drillroot "$ROOTPW" >/dev/null 2>&1 && break; sleep 1; done
 mc mb --with-lock "root/$B" >/dev/null && mc retention set --default COMPLIANCE 1d "root/$B" >/dev/null || { say "- **RESULT: NOT RUN**: could not create the locked bucket"; exit 1; }
@@ -49,8 +52,8 @@ mc mb --with-lock "root/$B" >/dev/null && mc retention set --default COMPLIANCE 
 mc admin user add root backupjob "$JOBPW" >/dev/null && mc admin policy attach root readwrite --user backupjob >/dev/null
 mc alias set job http://minio:9000 backupjob "$JOBPW" >/dev/null
 # Upload as the backup job would (files go into a stopped helper container, then into the store)
-docker create --name "$N-up" --network "$N" -v "$N-mc:/root/.mc" "$MC" cp /tmp/code.tar.gz /tmp/db.sql.gz.gpg "job/$B/" >/dev/null
-docker cp "$W/code.tar.gz" "$N-up:/tmp/code.tar.gz" >/dev/null && docker cp "$W/db.sql.gz.gpg" "$N-up:/tmp/db.sql.gz.gpg" >/dev/null
+docker create --name "$N-up" --user 0 --network "$N" -v "$N-mc:/cfg" "$MC" --config-dir /cfg cp /code.tar.gz /db.sql.gz.gpg "job/$B/" >/dev/null
+docker cp "$W/code.tar.gz" "$N-up:/code.tar.gz" >/dev/null && docker cp "$W/db.sql.gz.gpg" "$N-up:/db.sql.gz.gpg" >/dev/null
 docker start -a "$N-up" >/dev/null 2>&1; docker rm -f "$N-up" >/dev/null 2>&1
 STORED=$(mcj ls "root/$B" | grep -c '"key"')
 say "- Locked store: Object Lock COMPLIANCE, 1-day retention; $STORED backup objects stored by the backup job's identity"
@@ -67,7 +70,7 @@ mc rm --recursive --force --versions "job/$B" >/dev/null 2>&1
 LEFT=$(mcj ls --versions "root/$B" | "$PY" -c "import sys,json;print(sum(1 for l in sys.stdin if l.strip() and json.loads(l).get('versionId') and not json.loads(l).get('isDeleteMarker')))")
 say "  - Permanently delete every version: $LEFT of 2 original versions still present"
 head -c 1048576 /dev/urandom > "$W/evil"
-docker create --name "$N-ow" --network "$N" -v "$N-mc:/root/.mc" "$MC" cp /tmp/evil "job/$B/code.tar.gz" >/dev/null; docker cp "$W/evil" "$N-ow:/tmp/evil" >/dev/null 2>&1; docker start -a "$N-ow" >/dev/null 2>&1; docker rm -f "$N-ow" >/dev/null 2>&1
+docker create --name "$N-ow" --user 0 --network "$N" -v "$N-mc:/cfg" "$MC" --config-dir /cfg cp /evil "job/$B/code.tar.gz" >/dev/null; docker cp "$W/evil" "$N-ow:/evil" >/dev/null 2>&1; docker start -a "$N-ow" >/dev/null 2>&1; docker rm -f "$N-ow" >/dev/null 2>&1
 say "  - Overwrite the code backup with garbage: accepted as a NEW version; the original is untouched (checked below)"
 V1="$VC"
 if mc retention clear --version-id "$V1" "job/$B/code.tar.gz" >/dev/null 2>&1; then RET=ALLOWED; else RET=refused; fi
@@ -83,7 +86,7 @@ T1=$(ms)
 OKC=no; [ "$R_CODE" = "$H_CODE" ] && OKC=yes; OKD=no; [ "$R_DB" = "$H_DB" ] && OKD=yes
 say "- Recovery: original code archive identical: **$OKC**; original encrypted database dump identical: **$OKD**; found and verified in $((T1-T0)) ms"
 if [ "$OKC$OKD" = yesyes ] && [ "$RET$RETR$RB" = refusedrefusedrefused ]; then
-  say "- **RESULT: BACKUPS SURVIVED** a full delete, version purge, overwrite, lock removal and bucket deletion by an attacker holding the backup job's credentials, and came back byte-for-byte. Restoring them is drill 1b/3 (106 s, measured)."
+  say "- **RESULT: BACKUPS SURVIVED** a full delete, version purge, overwrite, lock removal and bucket deletion by an attacker holding the backup job's credentials, and came back byte-for-byte. Restoring them is what drills 1b and 3 measure (106 s and 124 s)."
 else
   say "- **RESULT: BACKUPS NOT PROTECTED**: see the lines above"; exit 1
 fi
