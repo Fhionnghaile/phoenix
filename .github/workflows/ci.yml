@@ -1,7 +1,8 @@
 name: CI
 # The drills themselves run on a workstation with Docker and the private backups. CI checks what
-# can be checked anywhere: the scripts parse, ShellCheck finds no errors, and no private material
-# (file manifests of the private code, WP-CLI logs, database output) has been committed.
+# can be checked anywhere: the scripts parse, ShellCheck finds no errors, the signed-manifest
+# verifier passes its tamper tests, the committed log verifies, and no private material (file
+# manifests of the private code, WP-CLI logs, database output, signing keys) has been committed.
 on: { push: { branches: [main] }, pull_request: {}, schedule: [{ cron: "57 6 * * 1" }], workflow_dispatch: {} }
 permissions:
   contents: read
@@ -13,11 +14,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Scripts parse
-        run: for f in drill-*.sh; do bash -n "$f" && echo "ok $f"; done
+        run: for f in drill-*.sh seal-backup.sh tools/*.sh; do bash -n "$f" && echo "ok $f"; done
       - name: ShellCheck (errors)
-        run: shellcheck -S error drill-*.sh
+        run: shellcheck -S error drill-*.sh seal-backup.sh tools/*.sh
+      - name: Signed-manifest tests
+        run: |
+          python -m pip install --quiet cryptography pytest
+          python -m pytest -q tests
+      - name: Committed manifest log is intact (every signature and proof)
+        run: |
+          if [ -f keys/manifest-signing.pub ]; then python tools/manifest_log.py check-log --log manifest-log --pub keys/manifest-signing.pub; else echo "no log yet"; fi
       - name: No private material committed
         run: |
-          bad=$(git ls-files | grep -E '(^|/)(manifest-.*\.txt|wpcli-.*\.log|.*\.sql(\.gz)?(\.gpg)?)$' || true)
+          bad=$(git ls-files | grep -E '(^|/)(manifest-.*\.txt|wpcli-.*\.log|.*\.sql(\.gz)?(\.gpg)?|.*\.key)$' || true)
           if [ -n "$bad" ]; then echo "Private material is tracked:"; echo "$bad"; exit 1; fi
           echo "none tracked"

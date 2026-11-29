@@ -24,16 +24,39 @@ into the database and never written to disk, and the results record counts only,
 It checks the import, the active theme, file-by-file code integrity, and that the home page, REST API,
 app and real published pages all load, then records RTO and the RPO of both backups.
 
+## Drill 3: signed manifests (tamper check before restore)
+Drill 1b proves the restore matches the backup. Drill 3 also proves the **backup** is the one that was
+taken, before anything is restored.
+- **Seal** (`seal-backup.sh`, after each backup): builds the backup's manifest (sha256 of every code file
+  and of the encrypted database dump), appends its hash to an append-only Merkle log (RFC 9162, the tree
+  from `crypto-audit-log`) in `manifest-log/`, and signs the new tree head with an Ed25519 key that exists
+  only on the owner's PC. The public key is in `keys/`.
+- **Verify** (`drill-derry-full-3.sh`, step 1): rebuilds the manifest from the backup and checks every
+  signature, that each signed tree head extends the previous one (consistency proof), that nothing was
+  added unsigned, and that the manifest is in the log (inclusion proof). **If any check fails, nothing is
+  restored.**
+- **Tested** (`tests/test_manifest_log.py`, 12 tests): a changed backup, an edited old log entry, an
+  unsigned added entry, a replayed old tree head, a wrong key and a forged root are all rejected.
+- **Limit:** this proves the backup has not changed since it was sealed, not that it was clean when
+  sealed. Whoever holds the signing key can seal anything, so the key stays off GitHub.
+
 ## Results so far
 | Drill | Date | What came back | RTO | RPO |
 |---|---|---|--:|--:|
 | 1: code only | 27 Nov 2026 | 1,541 / 1,541 files identical, health 200 | 101 s | 124 h |
 | 1b: code + database | 27 Nov 2026 | 45 tables, 82 published pages/posts; 1,542 / 1,542 files identical; home, REST, app, pages load | 106 s | 5 h (code), 4.6 h (database) |
+| 3: signed check, then code + database | 29 Nov 2026 | Backup verified against its signed manifest (1,543 hashes, Ed25519 + Merkle proofs) in 11 s, before any restore; then 45 tables, 82 published pages/posts; 1,542 / 1,542 files identical; home, REST, app, pages load | 124 s | 22 h (code), 21.7 h (database) |
 
 Drill 1b's RTO includes typing the decryption passphrase. Its first run failed because the drill started
 the import before the sandbox database had finished starting; the script now waits for a real
 connection and stops at once if the import fails. The database dump references no uploaded media, so
 the code backup's lack of an uploads folder costs nothing today; the drill checks this every run.
+
+Drill 3's 124 s includes the 11 s signed check and typing the passphrase. Its RPO is larger only
+because it ran about 22 hours after the last nightly backups, shortly before the next ones: within the
+24-hour limit that nightly backups set. Its first attempt stopped before restoring anything, because a
+Windows path bug in the drill script kept the verifier from starting (fixed). The drill failed closed, as
+designed, but that run's result is not published because its message wrongly blamed the backup.
 
 ## What the first drill found
 - **Recovery works and is fast:** under two minutes from nothing to a healthy site, every file verified.
@@ -42,7 +65,7 @@ the code backup's lack of an uploads folder costs nothing today; the drill check
 
 ## Planned drills
 - **Drill 2, ransomware:** the primary copy is encrypted; backups in S3 Object Lock (write-once) survive; restore from them. Needs the AWS sandbox.
-- **Drill 3, signed manifests:** the integrity manifest is signed and appended to the `crypto-audit-log` Merkle log, so a tampered backup is detected before restore.
+- **Drill 3 next step:** seal automatically inside the nightly backup job, so every backup is sealed the moment it is taken.
 
 ## NIST CSF 2.0
 RC.RP (recovery plan execution), RC.CO (recovery communication); ISO/IEC 27001:2022 A.5.29, A.5.30,
