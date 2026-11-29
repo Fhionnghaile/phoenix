@@ -19,7 +19,7 @@ STAMP=$(date -u +%Y%m%dT%H%M%SZ); LOG="$OUT/drill2-$STAMP.md"; N="phoenixrw-$RAN
 MINIO=minio/minio:RELEASE.2024-10-13T13-34-11Z; MC=minio/mc:RELEASE.2024-10-08T09-37-26Z
 B=derry-backups
 ROOTPW="drill-only-$RANDOM$RANDOM"; JOBPW="drill-only-job-$RANDOM$RANDOM"   # throwaway, this run only
-W=$(mktemp -d)
+W=$(mktemp -d); command -v cygpath >/dev/null && W="$(cygpath -m "$W")"   # git.exe and docker.exe need C:/ paths (MSYS_NO_PATHCONV is on)
 say(){ echo "$*" | tee -a "$LOG"; }
 mc(){ docker run --rm --network "$N" -v "$N-mc:/root/.mc" "$MC" "$@"; }
 mcj(){ mc --json "$@" 2>/dev/null | tr -d '\r'; }
