@@ -13,6 +13,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Egress monitor (start)
+        run: bash .github/egress/egress.sh start
       - name: Scripts parse
         run: for f in drill-*.sh seal-backup.sh tools/*.sh; do bash -n "$f" && echo "ok $f"; done
       - name: ShellCheck (errors)
@@ -26,6 +28,9 @@ jobs:
           if [ -f keys/manifest-signing.pub ]; then python tools/manifest_log.py check-log --log manifest-log --pub keys/manifest-signing.pub; else echo "no log yet"; fi
       - name: No private material committed
         run: |
-          bad=$(git ls-files | grep -E '(^|/)(manifest-.*\.txt|wpcli-.*\.log|.*\.sql(\.gz)?(\.gpg)?|.*\.key)$' || true)
+          bad=$(git ls-files | grep -E '(^|/)(manifest-[^/]*\.txt|wpcli-.*\.log|.*\.sql(\.gz)?(\.gpg)?|.*\.key)$' || true)
           if [ -n "$bad" ]; then echo "Private material is tracked:"; echo "$bad"; exit 1; fi
           echo "none tracked"
+      - name: Egress monitor (report)
+        if: always()
+        run: bash .github/egress/egress.sh stop
