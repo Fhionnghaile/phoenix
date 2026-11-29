@@ -64,6 +64,7 @@ taken, before anything is restored.
 |---|---|---|--:|--:|
 | 1: code only | 27 Nov 2026 | 1,541 / 1,541 files identical, health 200 | 101 s | 124 h |
 | 1b: code + database | 27 Nov 2026 | 45 tables, 82 published pages/posts; 1,542 / 1,542 files identical; home, REST, app, pages load | 106 s | 5 h (code), 4.6 h (database) |
+| 2: ransomware, backup credentials stolen | 29 Nov 2026 | Backups in a locked store (S3 Object Lock, compliance mode) survived delete-all, version purge, overwrite, early unlock (also as root) and bucket deletion; both originals recovered byte-for-byte | 10 s to find and verify (restore itself: drills 1b, 3) | 21.7 h (newest backups) |
 | 3: signed check, then code + database | 29 Nov 2026 | Backup verified against its signed manifest (1,543 hashes, Ed25519 + Merkle proofs) in 11 s, before any restore; then 45 tables, 82 published pages/posts; 1,542 / 1,542 files identical; home, REST, app, pages load | 124 s | 22 h (code), 21.7 h (database) |
 
 Drill 1b's RTO includes typing the decryption passphrase. Its first run failed because the drill started
