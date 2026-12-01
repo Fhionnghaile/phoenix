@@ -70,6 +70,11 @@ taken, before anything is restored.
   unsigned added entry, a replayed old tree head, a wrong key and a forged root are all rejected.
 - **Limit:** this proves the backup has not changed since it was sealed, not that it was clean when
   sealed. Whoever holds the signing key can seal anything, so the key stays off GitHub.
+- **Automatic** (`seal-nightly.sh`, from 1 Dec 2026): a scheduled task on the owner's PC (`install-seal-task.ps1`,
+  daily, and at the next start-up if the PC was off) seals each night's code and database backups, verifies the new
+  seal at once, and pushes the updated log. It skips a backup pair that is already sealed. It runs on the PC rather
+  than inside the server's backup job on purpose: a signing key on the server could be used by whoever takes over
+  the server to seal a tampered backup. The cost is a gap of a few hours between a backup and its seal.
 
 ## Results so far
 | Drill | Date | What came back | RTO | RPO |
@@ -97,7 +102,6 @@ designed, but that run's result is not published because its message wrongly bla
 - **The drill tested itself:** its first integrity check reported every file missing; the cause was a Windows checksum format quirk in the drill script, fixed and recorded in `results/`.
 
 ## Planned drills
-- **Drill 3 next step:** seal automatically inside the nightly backup job, so every backup is sealed the moment it is taken.
 
 ## Recovery communications
 `comms/` holds the recovery-specific templates: a status update for use during recovery, a
