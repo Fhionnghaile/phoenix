@@ -39,9 +39,21 @@ included. Then, using the stolen credentials, it tries to:
 
 Finally it recovers the original versions and checks each one byte-for-byte against hashes taken
 before the attack. Restoring the recovered files is what drills 1b and 3 already prove.
-Limit: the store here is MinIO on one machine. Drill 2b repeats the test on S3 in the AWS sandbox,
-where the lock is enforced by AWS rather than by software that runs on the same machine.
+Limit: the store here is MinIO on one machine. Drill 2b (below) repeats the test on Amazon S3, where the
+lock is enforced by AWS rather than by software that runs on the same machine.
 Result (29 Nov 2026, local Object Lock): every attack step was refused or left the originals untouched (delete, version purge, overwrite, early unlock incl. root, bucket deletion), and both originals came back byte-for-byte, found and verified in 10184 ms ([drill2-20261129T074807Z.md](results/drill2-20261129T074807Z.md)). An earlier run that night reported the backups unprotected; that was a bug in the drill script (it called a Python that could not run), not the store, and its result file was withdrawn.
+
+## Drill 2b: ransomware on real AWS S3
+The same attack, run on Amazon S3 in a dedicated AWS sandbox account (us-east-2), so the lock is enforced by AWS
+itself. The attacker is stronger than in drill 2: the account's own **administrator** session. The bucket uses
+Object Lock in compliance mode with a 1-day retention and holds the newest encrypted database dump
+(`derry-20261128T0947Z.sql.gz.gpg`; the key never leaves the operator's PC) and a 1 MB random test object.
+Result (30 Nov 2026, run from AWS CloudShell): delete-all only added delete markers; permanently deleting the
+original version was refused (AccessDenied), also when claiming the governance bypass; an overwrite became a new
+version; shortening the lock and downgrading it to governance were refused (InvalidArgument); deleting the bucket
+was refused (BucketNotEmpty). Both originals came back byte-for-byte, found and verified in 1925 ms
+([drill2b-20261201T032608Z.md](results/drill2b-20261201T032608Z.md)). The bucket can only be removed after the
+retention date, which is the point.
 
 ## Drill 3: signed manifests (tamper check before restore)
 Drill 1b proves the restore matches the backup. Drill 3 also proves the **backup** is the one that was
@@ -65,6 +77,7 @@ taken, before anything is restored.
 | 1: code only | 27 Nov 2026 | 1,541 / 1,541 files identical, health 200 | 101 s | 124 h |
 | 1b: code + database | 27 Nov 2026 | 45 tables, 82 published pages/posts; 1,542 / 1,542 files identical; home, REST, app, pages load | 106 s | 5 h (code), 4.6 h (database) |
 | 2: ransomware, backup credentials stolen | 29 Nov 2026 | Backups in a locked store (S3 Object Lock, compliance mode) survived delete-all, version purge, overwrite, early unlock (also as root) and bucket deletion; both originals recovered byte-for-byte | 10 s to find and verify (restore itself: drills 1b, 3) | 21.7 h (newest backups) |
+| 2b: ransomware on real AWS S3, attacker = account administrator | 30 Nov 2026 | Encrypted database dump + test object in S3 Object Lock (compliance) survived delete-all, version delete (also with governance bypass), overwrite, early unlock, downgrade and bucket deletion; both originals recovered byte-for-byte | 1.9 s to find and verify (restore itself: drills 1b, 3) | n/a (lock test; dump from 28 Nov) |
 | 3: signed check, then code + database | 29 Nov 2026 | Backup verified against its signed manifest (1,543 hashes, Ed25519 + Merkle proofs) in 11 s, before any restore; then 45 tables, 82 published pages/posts; 1,542 / 1,542 files identical; home, REST, app, pages load | 124 s | 22 h (code), 21.7 h (database) |
 
 Drill 1b's RTO includes typing the decryption passphrase. Its first run failed because the drill started
@@ -84,7 +97,6 @@ designed, but that run's result is not published because its message wrongly bla
 - **The drill tested itself:** its first integrity check reported every file missing; the cause was a Windows checksum format quirk in the drill script, fixed and recorded in `results/`.
 
 ## Planned drills
-- **Drill 2b, ransomware on AWS:** drill 2 against S3 Object Lock in the AWS sandbox (n20_08).
 - **Drill 3 next step:** seal automatically inside the nightly backup job, so every backup is sealed the moment it is taken.
 
 ## Recovery communications
